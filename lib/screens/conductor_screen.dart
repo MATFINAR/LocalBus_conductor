@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import '../models/conductor.dart';
 import '../services/api_service.dart';
+import '../services/avisos.dart';
 import '../services/grabadora.dart';
 import '../services/sesion.dart';
 import '../theme/app_theme.dart';
@@ -32,6 +33,7 @@ class _ConductorScreenState extends State<ConductorScreen> {
   Timer? _locationTimer;
   Timer? _mensajesTimer;
   int _sinLeer = 0;
+  bool _chatAbierto = false;
   late final ApiService _apiService = ApiService(token: widget.conductor.token);
 
   @override
@@ -41,18 +43,25 @@ class _ConductorScreenState extends State<ConductorScreen> {
     _refrescarEstado(mostrarAviso: false);
     _mensajesTimer = Timer.periodic(const Duration(seconds: 20), (_) => _contarMensajes());
     // _contarMensajes consulta la ruta de navegación, que no está disponible dentro de initState
-    WidgetsBinding.instance.addPostFrameCallback((_) => _contarMensajes());
+    Avisos.i.tocada.addListener(_abrirChat);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _contarMensajes();
+      Avisos.i.activar();
+    });
   }
 
   @override
   void dispose() {
     _locationTimer?.cancel();
     _mensajesTimer?.cancel();
+    Avisos.i.tocada.removeListener(_abrirChat);
     super.dispose();
   }
 
-  /// Número de mensajes sin leer del botón. Solo se consulta con el panel a la vista.
+  /// Cada 20 s: avisa de los mensajes nuevos (también con otra pantalla encima o la app minimizada) y,
+  /// con el panel a la vista, actualiza el número del botón.
   Future<void> _contarMensajes() async {
+    if (mounted) Avisos.i.revisar();
     if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
     try {
       final sinLeer = await _apiService.mensajesSinLeer();
@@ -64,10 +73,14 @@ class _ConductorScreenState extends State<ConductorScreen> {
   }
 
   Future<void> _abrirChat() async {
+    // Al tocar la notificación con el chat ya abierto no se abre otro encima
+    if (_chatAbierto || !mounted) return;
+    _chatAbierto = true;
     await Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => ChatScreen(token: widget.conductor.token)),
     );
+    _chatAbierto = false;
     await _contarMensajes();
   }
 
@@ -252,6 +265,7 @@ class _ConductorScreenState extends State<ConductorScreen> {
     _mensajesTimer?.cancel();
     _isActive = false;
     Grabadora.i.reiniciar();
+    await Avisos.i.detener();
     await Sesion.cerrar();
     if (!mounted) return;
     Navigator.pushAndRemoveUntil(

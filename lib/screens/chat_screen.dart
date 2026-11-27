@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
+import '../services/avisos.dart';
 import '../theme/app_theme.dart';
 import '../widgets/lb.dart';
 
@@ -48,6 +49,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    Avisos.i.chatVisible = false;
     _timer?.cancel();
     _texto.dispose();
     super.dispose();
@@ -59,11 +61,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _empezar();
     } else {
+      Avisos.i.chatVisible = false;
       _timer?.cancel();
     }
   }
 
   void _empezar() {
+    Avisos.i.chatVisible = true;
+    Avisos.i.limpiar();
     _timer?.cancel();
     if (_sesionVencida) return;
     _timer = Timer.periodic(_cada, (_) => _consultar());
