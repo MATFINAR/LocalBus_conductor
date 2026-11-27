@@ -9,6 +9,7 @@ import '../services/sesion.dart';
 import '../theme/app_theme.dart';
 import '../widgets/caja_con_franja.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/guia.dart';
 import '../widgets/lb.dart';
 import 'chat_screen.dart';
 import 'login_screen.dart';
@@ -34,6 +35,7 @@ class _ConductorScreenState extends State<ConductorScreen> {
   Timer? _mensajesTimer;
   int _sinLeer = 0;
   bool _chatAbierto = false;
+  final _guia = ClavesGuia();
   late final ApiService _apiService = ApiService(token: widget.conductor.token);
 
   @override
@@ -294,73 +296,124 @@ class _ConductorScreenState extends State<ConductorScreen> {
       appBar: AppBar(
         title: const Text('Panel del Conductor'),
         actions: [
-          const ThemeToggleButton(),
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Actualizar estado',
-            onPressed: _refrescarEstado,
+          _guia.marcar('tema', const ThemeToggleButton()),
+          _guia.marcar(
+            'actualizar',
+            IconButton(
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Actualizar estado',
+              onPressed: _refrescarEstado,
+            ),
           ),
-          IconButton(
-            icon: const Icon(Icons.logout),
-            tooltip: 'Cerrar sesión',
-            onPressed: _isLoading ? null : _confirmarSalida,
+          _guia.marcar(
+            'salir',
+            IconButton(
+              icon: const Icon(Icons.logout),
+              tooltip: 'Cerrar sesión',
+              onPressed: _isLoading ? null : _confirmarSalida,
+            ),
           ),
         ],
       ),
       body: SafeArea(
         top: false,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
-          children: [
-            // Información del conductor
-            CabeceraPagina(
-              etiqueta: 'Conductor',
-              titulo: conductor.nombre,
-              subtitulo: conductor.empresa.isEmpty ? null : conductor.empresa,
-            ),
-            LbDato(etiqueta: 'Cédula', valor: conductor.cedula),
-            LbDato(
-              etiqueta: 'Ruta',
-              hijo: Align(
-                alignment: Alignment.centerLeft,
-                child: PlacaRuta(codigo: conductor.ruta, color: AppTheme.colorDeRuta(conductor.rutaId)),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(
+                alignment: Alignment.centerRight,
+                child: BotonGuia(id: 'panel', titulo: 'Guía del panel', pasos: _pasosGuia),
               ),
-            ),
-            LbDato(etiqueta: 'Bus', valor: conductor.busPlaca ?? 'Sin asignar'),
-            const SizedBox(height: 20),
-            if (_aviso != null) LbNota(_aviso!, color: lb.amarillo),
-            _panelUbicacion(lb),
-            const SizedBox(height: 16),
-            ListenableBuilder(
-              listenable: Grabadora.i,
-              builder: (context, _) => LbBoton(
-                Grabadora.i.grabando ? 'Ver grabación en curso' : 'Grabar recorrido',
-                estilo: EstiloBoton.secundario,
-                ancho: true,
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => RecorridoScreen(token: conductor.token)),
+              const SizedBox(height: 4),
+              // Información del conductor
+              _guia.marcar(
+                'datos',
+                Column(
+                  children: [
+                    CabeceraPagina(
+                      etiqueta: 'Conductor',
+                      titulo: conductor.nombre,
+                      subtitulo: conductor.empresa.isEmpty ? null : conductor.empresa,
+                    ),
+                    LbDato(etiqueta: 'Cédula', valor: conductor.cedula),
+                    LbDato(
+                      etiqueta: 'Ruta',
+                      hijo: Align(
+                        alignment: Alignment.centerLeft,
+                        child: PlacaRuta(codigo: conductor.ruta, color: AppTheme.colorDeRuta(conductor.rutaId)),
+                      ),
+                    ),
+                    LbDato(etiqueta: 'Bus', valor: conductor.busPlaca ?? 'Sin asignar'),
+                  ],
                 ),
               ),
-            ),
-            const SizedBox(height: 10),
-            LbBoton(
-              _sinLeer > 0 ? 'Mensajes ($_sinLeer sin leer)' : 'Mensajes con la empresa',
-              estilo: EstiloBoton.secundario,
-              ancho: true,
-              onPressed: _abrirChat,
-            ),
-            const SizedBox(height: 24),
-            Text(
-              'Sistema de Transporte - LocalBus',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12.8, color: lb.grisTexto),
-            ),
-          ],
+              const SizedBox(height: 20),
+              if (_aviso != null) LbNota(_aviso!, color: lb.amarillo),
+              _guia.marcar('ubicacion', _panelUbicacion(lb)),
+              const SizedBox(height: 16),
+              _guia.marcar(
+                'recorrido',
+                ListenableBuilder(
+                  listenable: Grabadora.i,
+                  builder: (context, _) => LbBoton(
+                    Grabadora.i.grabando ? 'Ver grabación en curso' : 'Grabar recorrido',
+                    estilo: EstiloBoton.secundario,
+                    ancho: true,
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => RecorridoScreen(token: conductor.token)),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              _guia.marcar(
+                'mensajes',
+                LbBoton(
+                  _sinLeer > 0 ? 'Mensajes ($_sinLeer sin leer)' : 'Mensajes con la empresa',
+                  estilo: EstiloBoton.secundario,
+                  ancho: true,
+                  onPressed: _abrirChat,
+                ),
+              ),
+              const SizedBox(height: 24),
+              Text(
+                'Sistema de Transporte - LocalBus',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.8, color: lb.grisTexto),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
+
+  List<PasoGuia> _pasosGuia() => [
+        const PasoGuia('Tu panel', 'Desde aquí prestas el servicio y hablas con tu empresa. Este es un recorrido corto.'),
+        PasoGuia('Tu turno', 'Tus datos, la ruta y el bus que tienes asignados ahora.', _guia['datos']),
+        PasoGuia(
+          'Ubicación en tiempo real',
+          'Enciende el interruptor al empezar el servicio para que los pasajeros vean tu bus en el mapa. '
+              'Apágalo al terminar y mantén la app a la vista mientras está encendido.',
+          _guia['ubicacion'],
+        ),
+        PasoGuia(
+          'Grabar recorrido',
+          'Guarda el trayecto que haces para que tu empresa arme la ruta. No necesita turno.',
+          _guia['recorrido'],
+        ),
+        PasoGuia(
+          'Mensajes',
+          'Escribe a tu empresa y lee lo que te envía. El botón indica cuántos mensajes no has leído.',
+          _guia['mensajes'],
+        ),
+        PasoGuia('Actualizar', 'Consulta de nuevo el estado de tu bus y tu turno.', _guia['actualizar']),
+        PasoGuia('Claro u oscuro', 'Cambia los colores de la app.', _guia['tema']),
+        PasoGuia('Cerrar sesión', 'Sal al terminar. Dejan de llegarte los avisos de mensajes.', _guia['salir']),
+      ];
 
   /// Interruptor del servicio. La franja y el punto verdes indican que está en vivo.
   Widget _panelUbicacion(LbColors lb) {

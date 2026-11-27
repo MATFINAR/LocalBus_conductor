@@ -3,8 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:conductor_app_v2/screens/login_screen.dart';
 import 'package:conductor_app_v2/theme/app_theme.dart';
+import 'package:conductor_app_v2/widgets/guia.dart';
 
 void main() {
+  // El tour de la primera visita taparía la pantalla
+  setUp(() => BotonGuia.automatico = false);
+
   testWidgets('El login pide cédula y contraseña', (WidgetTester tester) async {
     await tester.pumpWidget(MaterialApp(theme: AppTheme.light(), home: const LoginScreen()));
 

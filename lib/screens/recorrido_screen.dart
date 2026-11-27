@@ -5,6 +5,7 @@ import '../services/grabadora.dart';
 import '../theme/app_theme.dart';
 import '../widgets/caja_con_franja.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/guia.dart';
 import '../widgets/lb.dart';
 
 /// Grabar un recorrido. No necesita turno ni ruta y los pasajeros no lo ven: la empresa lo carga en el
@@ -24,6 +25,7 @@ class RecorridoScreen extends StatefulWidget {
 class _RecorridoScreenState extends State<RecorridoScreen> {
   late final ApiService _api = ApiService(token: widget.token);
   final Grabadora _grabadora = Grabadora.i;
+  final _guia = ClavesGuia();
 
   /// Grabación que el servidor tiene abierta y esta app no está grabando.
   Map<String, dynamic>? _enServidor;
@@ -138,6 +140,16 @@ class _RecorridoScreenState extends State<RecorridoScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
                 children: [
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: BotonGuia(
+                      id: 'recorrido',
+                      titulo: 'Guía de grabación',
+                      lista: !_consultando,
+                      pasos: _pasosGuia,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
                   const CabeceraPagina(
                     etiqueta: 'Trazado de rutas',
                     titulo: 'Recorrido del bus',
@@ -155,11 +167,14 @@ class _RecorridoScreenState extends State<RecorridoScreen> {
                   else if (_enServidor != null)
                     ..._pendiente(lb)
                   else ...[
-                    LbBoton(
-                      'Iniciar grabación',
-                      ancho: true,
-                      cargando: _grabadora.ocupada,
-                      onPressed: _iniciar,
+                    _guia.marcar(
+                      'iniciar',
+                      LbBoton(
+                        'Iniciar grabación',
+                        ancho: true,
+                        cargando: _grabadora.ocupada,
+                        onPressed: _iniciar,
+                      ),
                     ),
                   ],
                 ],
@@ -171,10 +186,31 @@ class _RecorridoScreenState extends State<RecorridoScreen> {
     );
   }
 
+  List<PasoGuia> _pasosGuia() => [
+        PasoGuia(
+          'Empezar',
+          'Pulsa al salir y acepta el permiso de ubicación. Puedes apagar la pantalla, pero no cierres la app.',
+          _guia['iniciar'],
+        ),
+        PasoGuia(
+          'Cómo va',
+          'Distancia y puntos guardados. Sin señal, los puntos quedan por enviar y salen cuando vuelve.',
+          _guia['estado'],
+        ),
+        const PasoGuia(
+          'Marcar retorno',
+          'Mientras grabas, púlsalo donde el bus da la vuelta. Si lo marcas otra vez, vale el último.',
+        ),
+        const PasoGuia(
+          'Terminar',
+          'Al acabar pulsa «Terminar grabación». Haz más de 300 metros para que la empresa pueda usarlo.',
+        ),
+      ];
+
   List<Widget> _enCurso(LbColors lb) {
     final grabando = _grabadora.grabando;
     return [
-      CajaConFranja(
+      _guia.marcar('estado', CajaConFranja(
         color: lb.blanco,
         radio: AppTheme.radioVentana,
         borde: Border(
@@ -197,7 +233,7 @@ class _RecorridoScreenState extends State<RecorridoScreen> {
             LbDato(etiqueta: 'Retorno', valor: _grabadora.retornoMarcado ? 'Marcado' : 'Sin marcar'),
           ],
         ),
-      ),
+      )),
       const SizedBox(height: 16),
       if (grabando) ...[
         LbBoton(

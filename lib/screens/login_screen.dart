@@ -10,6 +10,7 @@ import '../services/servidor.dart';
 import '../services/sesion.dart';
 import '../theme/app_theme.dart';
 import '../widgets/caja_con_franja.dart';
+import '../widgets/guia.dart';
 import '../widgets/lb.dart';
 import '../widgets/servidor_dialog.dart';
 import 'chat_screen.dart';
@@ -31,6 +32,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _contrasenaController = TextEditingController();
   final _captchaController = TextEditingController();
   final _random = Random();
+  final _guia = ClavesGuia();
   String _captchaText = '';
   bool _isLoading = false;
   String? _errorMessage;
@@ -196,6 +198,11 @@ class _LoginScreenState extends State<LoginScreen> {
               constraints: const BoxConstraints(maxWidth: 480),
               child: Column(
                 children: [
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: BotonGuia(id: 'login', titulo: 'Guía de ingreso', pasos: _pasosGuia),
+                  ),
+                  const SizedBox(height: 8),
                   _tarjeta(lb),
                   const SizedBox(height: 8),
                   // Mantener oprimido 15 segundos permite cambiar el host del servidor
@@ -303,23 +310,23 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
                   ],
-                  _campo(
+                  _guia.marcar('cedula', _campo(
                     etiqueta: 'Cédula',
                     controller: _cedulaController,
                     error: _errorCedula,
                     alEscribir: () => _errorCedula = null,
                     teclado: TextInputType.number,
                     autofill: const [AutofillHints.username],
-                  ),
-                  _campo(
+                  )),
+                  _guia.marcar('contrasena', _campo(
                     etiqueta: 'Contraseña',
                     controller: _contrasenaController,
                     error: _errorContrasena,
                     alEscribir: () => _errorContrasena = null,
                     contrasena: true,
                     autofill: const [AutofillHints.password],
-                  ),
-                  _captcha(lb),
+                  )),
+                  _guia.marcar('captcha', _captcha(lb)),
                   _campo(
                     etiqueta: 'Código CAPTCHA',
                     controller: _captchaController,
@@ -330,7 +337,10 @@ class _LoginScreenState extends State<LoginScreen> {
                     onSubmitted: (_) => _login(),
                   ),
                   const SizedBox(height: 4),
-                  LbBoton('Iniciar sesión', ancho: true, cargando: _isLoading, onPressed: _login),
+                  _guia.marcar(
+                    'entrar',
+                    LbBoton('Iniciar sesión', ancho: true, cargando: _isLoading, onPressed: _login),
+                  ),
                 ],
               ),
             ),
@@ -339,6 +349,17 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
     );
   }
+
+  List<PasoGuia> _pasosGuia() => [
+        PasoGuia('Tu cédula', 'Escribe tu número de cédula, sin puntos.', _guia['cedula']),
+        PasoGuia('Contraseña', 'La que te dio tu empresa. Si no la recuerdas, pídele una nueva.', _guia['contrasena']),
+        PasoGuia('Código', 'Copia estas letras en «Código CAPTCHA». Con la flecha pides otras.', _guia['captcha']),
+        PasoGuia(
+          'Entrar',
+          'Pulsa para ingresar. Si no tienes turno, igual podrás grabar recorridos y escribir a tu empresa.',
+          _guia['entrar'],
+        ),
+      ];
 
   Widget _captcha(LbColors lb) {
     return Container(

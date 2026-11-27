@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../services/avisos.dart';
 import '../theme/app_theme.dart';
+import '../widgets/guia.dart';
 import '../widgets/lb.dart';
 
 /// Chat del conductor con su empresa (ver core/mensajes.py en el proyecto Django). No necesita turno.
@@ -24,6 +25,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   late final ApiService _api = ApiService(token: widget.token);
   final _texto = TextEditingController();
+  final _guia = ClavesGuia();
 
   /// Por id, para no repetir el que se acaba de enviar cuando vuelve en la consulta.
   final Map<int, Map<String, dynamic>> _mensajes = {};
@@ -136,7 +138,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final lb = context.lb;
     final error = _errorEnvio ?? _errorConsulta;
     return Scaffold(
-      appBar: AppBar(title: Text(_empresa.isEmpty ? 'Mensajes' : _empresa)),
+      appBar: AppBar(
+        title: Text(_empresa.isEmpty ? 'Mensajes' : _empresa),
+        actions: [
+          BotonGuia(id: 'chat', titulo: 'Guía de mensajes', compacto: true, lista: _cargado, pasos: _pasosGuia),
+        ],
+      ),
       body: SafeArea(
         top: false,
         child: Column(
@@ -147,12 +154,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: LbNota.error(context, error, margen: const EdgeInsets.only(bottom: 8)),
               ),
-            _redactar(lb),
+            _guia.marcar('redactar', _redactar(lb)),
           ],
         ),
       ),
     );
   }
+
+  List<PasoGuia> _pasosGuia() => [
+        const PasoGuia(
+          'Tu conversación',
+          'Aquí hablas con tu empresa. Si un mensaje fue para varios conductores, dice a qué grupo iba y '
+              'tu respuesta solo la ve la empresa.',
+        ),
+        PasoGuia('Escribir', 'Escribe y pulsa enviar. No uses el teléfono mientras conduces.', _guia['redactar']),
+      ];
 
   Widget _lista(LbColors lb) {
     if (!_cargado && _mensajes.isEmpty) {
