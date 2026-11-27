@@ -3,12 +3,15 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import '../models/conductor.dart';
 import '../services/api_service.dart';
+import '../services/grabadora.dart';
 import '../services/sesion.dart';
 import '../theme/app_theme.dart';
 import '../widgets/caja_con_franja.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/lb.dart';
+import 'chat_screen.dart';
 import 'login_screen.dart';
+import 'recorrido_screen.dart';
 
 class ConductorScreen extends StatefulWidget {
   final Conductor conductor;
@@ -27,6 +30,8 @@ class _ConductorScreenState extends State<ConductorScreen> {
   // Aviso que se queda en pantalla: sin turno, turno terminado o ruta en pausa
   String? _aviso;
   Timer? _locationTimer;
+  Timer? _mensajesTimer;
+  int _sinLeer = 0;
   late final ApiService _apiService = ApiService(token: widget.conductor.token);
 
   @override
@@ -34,12 +39,36 @@ class _ConductorScreenState extends State<ConductorScreen> {
     super.initState();
     // Al abrir la app con una sesión guardada, el bus pudo quedar activo: se pregunta al servidor
     _refrescarEstado(mostrarAviso: false);
+    _mensajesTimer = Timer.periodic(const Duration(seconds: 20), (_) => _contarMensajes());
+    // _contarMensajes consulta la ruta de navegación, que no está disponible dentro de initState
+    WidgetsBinding.instance.addPostFrameCallback((_) => _contarMensajes());
   }
 
   @override
   void dispose() {
     _locationTimer?.cancel();
+    _mensajesTimer?.cancel();
     super.dispose();
+  }
+
+  /// Número de mensajes sin leer del botón. Solo se consulta con el panel a la vista.
+  Future<void> _contarMensajes() async {
+    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+    try {
+      final sinLeer = await _apiService.mensajesSinLeer();
+      if (mounted) setState(() => _sinLeer = sinLeer);
+    } on ApiException catch (e) {
+      // Sin señal se intenta en la siguiente vuelta
+      if (e.sesionVencida && mounted) await _salir(mensaje: e.mensaje);
+    }
+  }
+
+  Future<void> _abrirChat() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => ChatScreen(token: widget.conductor.token)),
+    );
+    await _contarMensajes();
   }
 
   /// Respuesta común a los errores del servidor: sesión vencida → login; sin turno o en pausa → aviso fijo.
@@ -191,9 +220,11 @@ class _ConductorScreenState extends State<ConductorScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Cerrar sesión'),
-        content: Text(_isActive
-            ? 'El bus dejará de enviar su ubicación y se desactivará. ¿Quieres cerrar sesión?'
-            : '¿Quieres cerrar sesión?'),
+        content: Text([
+          if (_isActive) 'El bus dejará de enviar su ubicación y se desactivará.',
+          if (Grabadora.i.abierta) 'La grabación del recorrido se terminará.',
+          '¿Quieres cerrar sesión?',
+        ].join(' ')),
         actions: [
           OutlinedButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Cerrar sesión')),
@@ -201,6 +232,9 @@ class _ConductorScreenState extends State<ConductorScreen> {
       ),
     );
     if (salir != true) return;
+
+    // Si no se puede terminar (sin conexión), queda abierta en el servidor y se puede retomar
+    if (Grabadora.i.abierta) await Grabadora.i.terminar();
 
     if (_isActive) {
       try {
@@ -215,7 +249,9 @@ class _ConductorScreenState extends State<ConductorScreen> {
   /// Borra la sesión guardada y vuelve al login (con un aviso si la sesión venció).
   Future<void> _salir({String? mensaje}) async {
     _detenerEnvio();
+    _mensajesTimer?.cancel();
     _isActive = false;
+    Grabadora.i.reiniciar();
     await Sesion.cerrar();
     if (!mounted) return;
     Navigator.pushAndRemoveUntil(
@@ -280,6 +316,26 @@ class _ConductorScreenState extends State<ConductorScreen> {
             const SizedBox(height: 20),
             if (_aviso != null) LbNota(_aviso!, color: lb.amarillo),
             _panelUbicacion(lb),
+            const SizedBox(height: 16),
+            ListenableBuilder(
+              listenable: Grabadora.i,
+              builder: (context, _) => LbBoton(
+                Grabadora.i.grabando ? 'Ver grabación en curso' : 'Grabar recorrido',
+                estilo: EstiloBoton.secundario,
+                ancho: true,
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => RecorridoScreen(token: conductor.token)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            LbBoton(
+              _sinLeer > 0 ? 'Mensajes ($_sinLeer sin leer)' : 'Mensajes con la empresa',
+              estilo: EstiloBoton.secundario,
+              ancho: true,
+              onPressed: _abrirChat,
+            ),
             const SizedBox(height: 24),
             Text(
               'Sistema de Transporte - LocalBus',

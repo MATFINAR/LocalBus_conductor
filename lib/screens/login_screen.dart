@@ -5,13 +5,16 @@ import 'package:flutter/material.dart';
 
 import '../models/conductor.dart';
 import '../services/api_service.dart';
+import '../services/grabadora.dart';
 import '../services/servidor.dart';
 import '../services/sesion.dart';
 import '../theme/app_theme.dart';
 import '../widgets/caja_con_franja.dart';
 import '../widgets/lb.dart';
 import '../widgets/servidor_dialog.dart';
+import 'chat_screen.dart';
 import 'conductor_screen.dart';
+import 'recorrido_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   /// Aviso para mostrar al llegar (p. ej. "Tu sesión expiró").
@@ -34,6 +37,8 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _errorCedula;
   String? _errorContrasena;
   String? _errorCaptcha;
+  // Token del login sin turno: sirve para grabar recorridos y para el chat
+  String? _tokenSinTurno;
   final ApiService _apiService = ApiService();
 
   @override
@@ -86,6 +91,7 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _tokenSinTurno = null;
     });
 
     try {
@@ -109,11 +115,21 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       setState(() {
         _errorMessage = e is ApiException ? e.mensaje : 'No se pudo iniciar sesión. Intenta de nuevo.';
+        _tokenSinTurno = e is ApiException && e.statusCode == 409 ? e.token : null;
         _isLoading = false;
         _contrasenaController.clear();
       });
       _generateCaptcha();
     }
+  }
+
+  Future<void> _grabarSinTurno() async {
+    // Puede ser otro conductor: no se hereda nada de una grabación anterior
+    Grabadora.i.reiniciar();
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => RecorridoScreen(token: _tokenSinTurno!, sinTurno: true)),
+    );
   }
 
   Future<void> _cambiarServidor() async {
@@ -131,7 +147,10 @@ class _LoginScreenState extends State<LoginScreen> {
       aviso = 'No se pudo guardar el servidor';
     }
     if (!mounted) return;
-    setState(() => _errorMessage = null);
+    setState(() {
+      _errorMessage = null;
+      _tokenSinTurno = null; // era del servidor anterior
+    });
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(aviso)));
   }
 
@@ -259,6 +278,31 @@ class _LoginScreenState extends State<LoginScreen> {
                 children: [
                   if (_errorMessage != null)
                     LbNota.error(context, _errorMessage!, margen: const EdgeInsets.only(bottom: 18)),
+                  if (_tokenSinTurno != null) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: LbBoton(
+                        'Mensajes con la empresa',
+                        estilo: EstiloBoton.secundario,
+                        ancho: true,
+                        onPressed: _isLoading
+                            ? null
+                            : () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(builder: (_) => ChatScreen(token: _tokenSinTurno!)),
+                                ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 18),
+                      child: LbBoton(
+                        'Grabar recorrido sin turno',
+                        estilo: EstiloBoton.secundario,
+                        ancho: true,
+                        onPressed: _isLoading ? null : _grabarSinTurno,
+                      ),
+                    ),
+                  ],
                   _campo(
                     etiqueta: 'Cédula',
                     controller: _cedulaController,

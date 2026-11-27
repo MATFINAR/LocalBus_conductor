@@ -14,7 +14,10 @@ class ApiException implements Exception {
   /// La ruta del turno está fuera de servicio: el turno queda en pausa hasta que la empresa la reactive.
   final bool enPausa;
 
-  ApiException(this.mensaje, {this.statusCode, this.enPausa = false});
+  /// El login sin turno (409) igual trae un token, que sirve para grabar recorridos.
+  final String? token;
+
+  ApiException(this.mensaje, {this.statusCode, this.enPausa = false, this.token});
 
   /// El token venció o ya no es válido (p. ej. la empresa cambió la contraseña): hay que volver al login.
   bool get sesionVencida => statusCode == 401;
@@ -70,7 +73,77 @@ class ApiService {
       (datos['error'] as String?) ?? 'Error del servidor (${respuesta.statusCode})',
       statusCode: respuesta.statusCode,
       enPausa: datos['en_pausa'] == true,
+      token: datos['token'] as String?,
     );
+  }
+
+  // ===== MENSAJES CON LA EMPRESA (no necesitan turno) =====
+
+  /// La conversación ("mensajes", "empresa", "sin_leer"). Con `desde` solo llegan los posteriores a ese id.
+  Future<Map<String, dynamic>> mensajes({int desde = 0}) {
+    return _pedir(() => http.get(
+          Uri.parse('$baseUrl/api/conductor/mensajes/?desde=$desde'),
+          headers: _cabeceras,
+        ));
+  }
+
+  /// Cuántos mensajes de la empresa faltan por leer, sin descargar la conversación.
+  Future<int> mensajesSinLeer() async {
+    // Ningún id es mayor que este, así que la lista llega vacía
+    final datos = await mensajes(desde: 2147483647);
+    return (datos['sin_leer'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<Map<String, dynamic>> enviarMensaje(String texto) {
+    return _pedir(() => http.post(
+          Uri.parse('$baseUrl/api/conductor/mensajes/'),
+          headers: _cabeceras,
+          body: jsonEncode({'texto': texto}),
+        ));
+  }
+
+  Future<void> marcarMensajesLeidos() async {
+    await _pedir(() => http.post(
+          Uri.parse('$baseUrl/api/conductor/mensajes/leidos/'),
+          headers: _cabeceras,
+          body: jsonEncode({}),
+        ));
+  }
+
+  // ===== GRABAR RECORRIDO (no necesita turno) =====
+
+  /// La grabación sin terminar, en "recorrido" (null si no hay).
+  Future<Map<String, dynamic>> recorridoEnCurso() {
+    return _pedir(() => http.get(
+          Uri.parse('$baseUrl/api/conductor/recorrido/'),
+          headers: _cabeceras,
+        ));
+  }
+
+  /// Empieza a grabar. Si ya había una grabación abierta, el servidor devuelve esa.
+  Future<Map<String, dynamic>> iniciarRecorrido() {
+    return _pedir(() => http.post(
+          Uri.parse('$baseUrl/api/conductor/recorrido/iniciar/'),
+          headers: _cabeceras,
+          body: jsonEncode({}),
+        ));
+  }
+
+  /// Puntos en el orden en que se tomaron, hasta 500 por envío.
+  Future<Map<String, dynamic>> enviarPuntosRecorrido(int id, List<Map<String, dynamic>> puntos) {
+    return _pedir(() => http.post(
+          Uri.parse('$baseUrl/api/conductor/recorrido/$id/puntos/'),
+          headers: _cabeceras,
+          body: jsonEncode({'puntos': puntos}),
+        ));
+  }
+
+  Future<void> terminarRecorrido(int id) async {
+    await _pedir(() => http.post(
+          Uri.parse('$baseUrl/api/conductor/recorrido/$id/terminar/'),
+          headers: _cabeceras,
+          body: jsonEncode({}),
+        ));
   }
 
   /// LOGIN con cédula y contraseña. Devuelve la respuesta completa (token, conductor, bus y turno),
