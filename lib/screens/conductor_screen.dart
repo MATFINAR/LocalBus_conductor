@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import '../models/conductor.dart';
 import '../services/api_service.dart';
+import '../services/sesion.dart';
+import 'login_screen.dart';
 
 class ConductorScreen extends StatefulWidget {
   final Conductor conductor;
@@ -16,14 +18,64 @@ class ConductorScreen extends StatefulWidget {
 class _ConductorScreenState extends State<ConductorScreen> {
   bool _isActive = false;
   bool _isLoading = false;
+  bool _enviando = false;
   String _statusMessage = 'Desactivado';
+  // Aviso que se queda en pantalla: sin turno, turno terminado o ruta en pausa
+  String? _aviso;
   Timer? _locationTimer;
-  final ApiService _apiService = ApiService();
+  late final ApiService _apiService = ApiService(token: widget.conductor.token);
+
+  @override
+  void initState() {
+    super.initState();
+    // Al abrir la app con una sesión guardada, el bus pudo quedar activo: se pregunta al servidor
+    _refrescarEstado(mostrarAviso: false);
+  }
 
   @override
   void dispose() {
     _locationTimer?.cancel();
     super.dispose();
+  }
+
+  /// Respuesta común a los errores del servidor: sesión vencida → login; sin turno o en pausa → aviso fijo.
+  Future<void> _manejarError(Object e) async {
+    if (e is ApiException && e.sesionVencida) {
+      await _salir(mensaje: e.mensaje);
+      return;
+    }
+    if (e is ApiException && e.sinTurno) {
+      _detenerEnvio();
+      if (mounted) {
+        setState(() {
+          _isActive = false;
+          _statusMessage = e.enPausa ? 'Turno en pausa' : 'Sin turno en curso';
+          _aviso = e.mensaje;
+        });
+      }
+      return;
+    }
+    _showSnackBar(e is ApiException ? e.mensaje : 'Ocurrió un error. Intenta de nuevo.', Colors.red);
+  }
+
+  Future<void> _refrescarEstado({bool mostrarAviso = true}) async {
+    try {
+      final estado = await _apiService.getEstadoBus(widget.conductor.id);
+      if (!mounted) return;
+      setState(() {
+        _isActive = estado['activo'] ?? false;
+        _statusMessage = _isActive ? 'Activado' : 'Desactivado';
+        _aviso = null;
+      });
+      if (_isActive) {
+        _startSendingLocation();
+      } else {
+        _detenerEnvio();
+      }
+      if (mostrarAviso) _showSnackBar('Estado actualizado', Colors.green);
+    } catch (e) {
+      await _manejarError(e);
+    }
   }
 
   Future<void> _toggleSwitch(bool value) async {
@@ -33,20 +85,21 @@ class _ConductorScreenState extends State<ConductorScreen> {
 
     try {
       if (value) {
-        await _apiService.activarBus(widget.conductor.id);
+        await _apiService.activarBus();
         _isActive = true;
-        _statusMessage = '📡 Activado - Enviando ubicación...';
+        _aviso = null;
+        _statusMessage = 'Activado - Enviando ubicación...';
         _startSendingLocation();
-        _showSnackBar('✅ Bus activado correctamente', Colors.green);
+        _showSnackBar('Bus activado correctamente', Colors.green);
       } else {
-        await _apiService.desactivarBus(widget.conductor.id);
+        await _apiService.desactivarBus();
         _isActive = false;
         _statusMessage = 'Desactivado';
-        _locationTimer?.cancel();
-        _showSnackBar('⏸️ Bus desactivado', Colors.orange);
+        _detenerEnvio();
+        _showSnackBar('Bus desactivado', Colors.orange);
       }
     } catch (e) {
-      _showSnackBar('❌ Error: ${e.toString()}', Colors.red);
+      await _manejarError(e);
     } finally {
       if (mounted) {
         setState(() {
@@ -56,34 +109,49 @@ class _ConductorScreenState extends State<ConductorScreen> {
     }
   }
 
+  void _detenerEnvio() {
+    _locationTimer?.cancel();
+    _locationTimer = null;
+  }
+
   void _startSendingLocation() {
     _locationTimer?.cancel();
     _locationTimer = Timer.periodic(const Duration(seconds: 3), (timer) async {
+      // Si la red está lenta no se amontonan envíos
+      if (_enviando || !_isActive) return;
+      _enviando = true;
       try {
         final position = await _getCurrentLocation();
-        if (position != null && _isActive) {
-          await _apiService.enviarUbicacion(
-            widget.conductor.id,
-            position.latitude,
-            position.longitude,
-            velocidad: position.speed ?? 0,
-          );
-          if (mounted) {
-            setState(() {
-              _statusMessage = '📡 Enviando ubicación...';
-            });
+        if (position == null || !_isActive) return;
+        // El GPS da m/s (o -1 si no la sabe); el servidor espera km/h
+        final kmh = position.speed > 0 ? position.speed * 3.6 : 0.0;
+        final sigueActivo = await _apiService.enviarUbicacion(
+          position.latitude,
+          position.longitude,
+          velocidad: kmh > 300 ? 300 : kmh,
+        );
+        if (!mounted) return;
+        setState(() {
+          if (sigueActivo) {
+            _statusMessage = 'Enviando ubicación...';
+          } else {
+            // Lo apagaron desde otro lado (p. ej. la empresa)
+            _isActive = false;
+            _statusMessage = 'Desactivado';
+            _detenerEnvio();
           }
+        });
+      } on ApiException catch (e) {
+        if (e.sesionVencida || e.sinTurno) {
+          await _manejarError(e);
+        } else if (mounted) {
+          // Sin señal o error pasajero: se sigue intentando
+          setState(() => _statusMessage = 'Sin conexión, reintentando...');
         }
-      } catch (e) {
-        if (e.toString().contains('Bus desactivado')) {
-          _locationTimer?.cancel();
-          if (mounted) {
-            setState(() {
-              _isActive = false;
-              _statusMessage = 'Desactivado';
-            });
-          }
-        }
+      } catch (_) {
+        if (mounted) setState(() => _statusMessage = 'Sin conexión, reintentando...');
+      } finally {
+        _enviando = false;
       }
     });
   }
@@ -92,17 +160,17 @@ class _ConductorScreenState extends State<ConductorScreen> {
     try {
       bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
-        _showSnackBar('⚠️ Activa el GPS', Colors.orange);
+        _showSnackBar('Activa el GPS', Colors.orange);
         return null;
       }
 
       LocationPermission permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
-        if (permission == LocationPermission.denied) {
-          _showSnackBar('⚠️ Permiso de ubicación denegado', Colors.red);
-          return null;
-        }
+      }
+      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
+        _showSnackBar('Permiso de ubicación denegado', Colors.red);
+        return null;
       }
 
       return await Geolocator.getCurrentPosition(
@@ -111,6 +179,45 @@ class _ConductorScreenState extends State<ConductorScreen> {
     } catch (e) {
       return null;
     }
+  }
+
+  Future<void> _confirmarSalida() async {
+    final salir = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Cerrar sesión'),
+        content: Text(_isActive
+            ? 'El bus dejará de enviar su ubicación y se desactivará. ¿Quieres cerrar sesión?'
+            : '¿Quieres cerrar sesión?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Cerrar sesión')),
+        ],
+      ),
+    );
+    if (salir != true) return;
+
+    if (_isActive) {
+      try {
+        await _apiService.desactivarBus();
+      } catch (_) {
+        // Si no hay conexión igual se cierra la sesión; el bus sale del mapa al dejar de enviar
+      }
+    }
+    await _salir();
+  }
+
+  /// Borra la sesión guardada y vuelve al login (con un aviso si la sesión venció).
+  Future<void> _salir({String? mensaje}) async {
+    _detenerEnvio();
+    _isActive = false;
+    await Sesion.cerrar();
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (context) => LoginScreen(mensaje: mensaje)),
+      (route) => false,
+    );
   }
 
   void _showSnackBar(String message, Color color) {
@@ -134,23 +241,13 @@ class _ConductorScreenState extends State<ConductorScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
-            onPressed: () async {
-              try {
-                final estado = await _apiService.getEstadoBus(widget.conductor.id);
-                setState(() {
-                  _isActive = estado['activo'] ?? false;
-                  _statusMessage = _isActive ? 'Activado' : 'Desactivado';
-                });
-                if (_isActive) {
-                  _startSendingLocation();
-                } else {
-                  _locationTimer?.cancel();
-                }
-                _showSnackBar('✅ Estado actualizado', Colors.green);
-              } catch (e) {
-                _showSnackBar('❌ Error al actualizar', Colors.red);
-              }
-            },
+            tooltip: 'Actualizar estado',
+            onPressed: _refrescarEstado,
+          ),
+          IconButton(
+            icon: const Icon(Icons.logout),
+            tooltip: 'Cerrar sesión',
+            onPressed: _isLoading ? null : _confirmarSalida,
           ),
         ],
       ),
@@ -190,6 +287,14 @@ class _ConductorScreenState extends State<ConductorScreen> {
                         color: Colors.grey,
                       ),
                     ),
+                    if (widget.conductor.empresa.isNotEmpty)
+                      Text(
+                        widget.conductor.empresa,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: Colors.grey,
+                        ),
+                      ),
                     const Divider(height: 24),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -210,6 +315,27 @@ class _ConductorScreenState extends State<ConductorScreen> {
                 ),
               ),
             ),
+            if (_aviso != null) ...[
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.orange.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.orange.shade200),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.info, color: Colors.orange.shade800),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(_aviso!, style: TextStyle(color: Colors.orange.shade900)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 32),
             // Switch
             Container(
@@ -225,7 +351,7 @@ class _ConductorScreenState extends State<ConductorScreen> {
               child: Column(
                 children: [
                   const Text(
-                    '📍 Ubicación en tiempo real',
+                    'Ubicación en tiempo real',
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
@@ -235,7 +361,7 @@ class _ConductorScreenState extends State<ConductorScreen> {
                   Switch(
                     value: _isActive,
                     onChanged: _isLoading ? null : _toggleSwitch,
-                    activeColor: Colors.green,
+                    activeThumbColor: Colors.green,
                     inactiveThumbColor: Colors.grey,
                     activeTrackColor: Colors.green.shade200,
                     inactiveTrackColor: Colors.grey.shade200,

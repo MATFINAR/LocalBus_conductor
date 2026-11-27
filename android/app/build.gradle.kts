@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "com.example.conductor_app_v2"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = "30.0.16138531"  // ← Solo una vez
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
