@@ -5,6 +5,7 @@ import 'screens/conductor_screen.dart';
 import 'screens/login_screen.dart';
 import 'services/servidor.dart';
 import 'services/sesion.dart';
+import 'theme/app_theme.dart';
 
 void main() {
   runApp(const MyApp());
@@ -15,14 +16,16 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Conductor LocalBus',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        primarySwatch: Colors.blue,
-        fontFamily: 'Segoe UI',
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: AppTheme.mode,
+      builder: (context, mode, _) => MaterialApp(
+        title: 'Conductor LocalBus',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        themeMode: mode,
+        home: const _Inicio(),
       ),
-      home: const _Inicio(),
     );
   }
 }

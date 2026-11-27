@@ -7,75 +7,11 @@ import '../models/conductor.dart';
 import '../services/api_service.dart';
 import '../services/servidor.dart';
 import '../services/sesion.dart';
+import '../theme/app_theme.dart';
+import '../widgets/caja_con_franja.dart';
+import '../widgets/lb.dart';
+import '../widgets/servidor_dialog.dart';
 import 'conductor_screen.dart';
-
-/// Pide el host del servidor. Devuelve la URL validada, o null si se cancela.
-class _DialogoServidor extends StatefulWidget {
-  const _DialogoServidor();
-
-  @override
-  State<_DialogoServidor> createState() => _DialogoServidorState();
-}
-
-class _DialogoServidorState extends State<_DialogoServidor> {
-  final _controller = TextEditingController(text: Servidor.url);
-  String? _error;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _aceptar() {
-    final url = Servidor.normalizar(_controller.text);
-    if (url == null) {
-      setState(() => _error = 'Escribe una dirección válida');
-      return;
-    }
-    Navigator.pop(context, url);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Host del servidor'),
-      content: TextField(
-        controller: _controller,
-        keyboardType: TextInputType.url,
-        autocorrect: false,
-        enableSuggestions: false,
-        minLines: 1,
-        maxLines: 3,
-        textInputAction: TextInputAction.done,
-        onSubmitted: (_) => _aceptar(),
-        decoration: InputDecoration(
-          labelText: 'URL',
-          errorText: _error,
-          border: const OutlineInputBorder(),
-        ),
-      ),
-      actions: [
-        TextButton(
-          // Solo rellena el campo; falta Guardar
-          onPressed: () => setState(() {
-            _controller.text = Servidor.predeterminado;
-            _error = null;
-          }),
-          child: const Text('Predeterminado'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancelar'),
-        ),
-        TextButton(
-          onPressed: _aceptar,
-          child: const Text('Guardar'),
-        ),
-      ],
-    );
-  }
-}
 
 class LoginScreen extends StatefulWidget {
   /// Aviso para mostrar al llegar (p. ej. "Tu sesión expiró").
@@ -88,15 +24,16 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _formKey = GlobalKey<FormState>();
   final _cedulaController = TextEditingController();
   final _contrasenaController = TextEditingController();
   final _captchaController = TextEditingController();
   final _random = Random();
   String _captchaText = '';
   bool _isLoading = false;
-  bool _verContrasena = false;
   String? _errorMessage;
+  String? _errorCedula;
+  String? _errorContrasena;
+  String? _errorCaptcha;
   final ApiService _apiService = ApiService();
 
   @override
@@ -124,8 +61,18 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
+  /// Marca los campos vacíos. Devuelve true si están todos.
+  bool _validar() {
+    setState(() {
+      _errorCedula = _cedulaController.text.trim().isEmpty ? 'Ingresa tu cédula' : null;
+      _errorContrasena = _contrasenaController.text.isEmpty ? 'Ingresa tu contraseña' : null;
+      _errorCaptcha = _captchaController.text.isEmpty ? 'Ingresa el código CAPTCHA' : null;
+    });
+    return _errorCedula == null && _errorContrasena == null && _errorCaptcha == null;
+  }
+
   Future<void> _login() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_isLoading || !_validar()) return;
 
     // Verificar CAPTCHA
     if (_captchaController.text.trim().toUpperCase() != _captchaText) {
@@ -173,10 +120,7 @@ class _LoginScreenState extends State<LoginScreen> {
     if (_isLoading) return;
     Feedback.forLongPress(context);
 
-    final url = await showDialog<String>(
-      context: context,
-      builder: (context) => const _DialogoServidor(),
-    );
+    final url = await mostrarDialogoServidor(context);
     if (url == null) return;
 
     String aviso;
@@ -191,211 +135,50 @@ class _LoginScreenState extends State<LoginScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(aviso)));
   }
 
+  /// Campo con el aspecto de la app monitor; el aviso de error se borra al escribir.
+  Widget _campo({
+    required String etiqueta,
+    required TextEditingController controller,
+    required String? error,
+    required VoidCallback alEscribir,
+    bool contrasena = false,
+    TextInputType? teclado,
+    TextInputAction accion = TextInputAction.next,
+    Iterable<String>? autofill,
+    TextCapitalization mayusculas = TextCapitalization.none,
+    ValueChanged<String>? onSubmitted,
+  }) {
+    return LbCampo(
+      etiqueta: etiqueta,
+      controller: controller,
+      contrasena: contrasena,
+      teclado: teclado,
+      accion: accion,
+      autofill: autofill,
+      mayusculas: mayusculas,
+      onSubmitted: onSubmitted,
+      estado: error == null ? EstadoCampo.ninguno : EstadoCampo.mal,
+      mensaje: error,
+      onChanged: (_) {
+        if (error != null) setState(alEscribir);
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final lb = context.lb;
     return Scaffold(
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: Center(
-            child: SingleChildScrollView(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(
-                    Icons.bus_alert,
-                    size: 80,
-                    color: Colors.blue,
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'LocalBus Conductor',
-                    style: TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.blue,
-                    ),
-                  ),
+                  _tarjeta(lb),
                   const SizedBox(height: 8),
-                  const Text(
-                    'Ingresa tu cédula y tu contraseña',
-                    style: TextStyle(
-                      fontSize: 16,
-                      color: Colors.grey,
-                    ),
-                  ),
-                  const SizedBox(height: 40),
-                  Form(
-                    key: _formKey,
-                    child: AutofillGroup(
-                      child: Column(
-                        children: [
-                          // CAMPO CÉDULA
-                          TextFormField(
-                            controller: _cedulaController,
-                            decoration: const InputDecoration(
-                              labelText: 'Cédula',
-                              prefixIcon: Icon(Icons.badge),
-                              border: OutlineInputBorder(),
-                            ),
-                            keyboardType: TextInputType.number,
-                            textInputAction: TextInputAction.next,
-                            autofillHints: const [AutofillHints.username],
-                            validator: (value) {
-                              if (value == null || value.trim().isEmpty) {
-                                return 'Ingresa tu cédula';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 16),
-                          // CAMPO CONTRASEÑA
-                          TextFormField(
-                            controller: _contrasenaController,
-                            obscureText: !_verContrasena,
-                            enableSuggestions: false,
-                            autocorrect: false,
-                            textInputAction: TextInputAction.next,
-                            autofillHints: const [AutofillHints.password],
-                            decoration: InputDecoration(
-                              labelText: 'Contraseña',
-                              prefixIcon: const Icon(Icons.lock),
-                              border: const OutlineInputBorder(),
-                              suffixIcon: IconButton(
-                                icon: Icon(_verContrasena ? Icons.visibility_off : Icons.visibility),
-                                tooltip: _verContrasena ? 'Ocultar contraseña' : 'Mostrar contraseña',
-                                onPressed: () => setState(() => _verContrasena = !_verContrasena),
-                              ),
-                            ),
-                            validator: (value) {
-                              if (value == null || value.isEmpty) {
-                                return 'Ingresa tu contraseña';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 20),
-                          // CAPTCHA
-                          Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: Colors.grey.shade100,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: Colors.grey.shade300),
-                            ),
-                            child: Column(
-                              children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 20,
-                                        vertical: 12,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        borderRadius: BorderRadius.circular(8),
-                                        border: Border.all(color: Colors.grey.shade400),
-                                      ),
-                                      child: Text(
-                                        _captchaText,
-                                        style: const TextStyle(
-                                          fontSize: 24,
-                                          fontWeight: FontWeight.bold,
-                                          letterSpacing: 4,
-                                          fontFamily: 'Courier',
-                                          color: Colors.blue,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    IconButton(
-                                      icon: const Icon(Icons.refresh, color: Colors.blue),
-                                      onPressed: _generateCaptcha,
-                                      tooltip: 'Generar nuevo CAPTCHA',
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
-                                TextFormField(
-                                  controller: _captchaController,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Ingresa el CAPTCHA',
-                                    prefixIcon: Icon(Icons.shield),
-                                    border: OutlineInputBorder(),
-                                  ),
-                                  textCapitalization: TextCapitalization.characters,
-                                  textInputAction: TextInputAction.done,
-                                  onFieldSubmitted: (_) => _isLoading ? null : _login(),
-                                  validator: (value) {
-                                    if (value == null || value.isEmpty) {
-                                      return 'Ingresa el código CAPTCHA';
-                                    }
-                                    return null;
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  if (_errorMessage != null)
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.red.shade50,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.red.shade200),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.error, color: Colors.red),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              _errorMessage!,
-                              style: const TextStyle(color: Colors.red),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: ElevatedButton(
-                      onPressed: _isLoading ? null : _login,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.blue,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      child: _isLoading
-                          ? const SizedBox(
-                              width: 24,
-                              height: 24,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Text(
-                              'Iniciar Sesión',
-                              style: TextStyle(
-                                fontSize: 16,
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
                   // Mantener oprimido 15 segundos permite cambiar el host del servidor
                   RawGestureDetector(
                     behavior: HitTestBehavior.opaque,
@@ -406,15 +189,12 @@ class _LoginScreenState extends State<LoginScreen> {
                         (reconocedor) => reconocedor.onLongPress = _cambiarServidor,
                       ),
                     },
-                    child: const Padding(
+                    child: Padding(
                       // Área de toque más grande que el texto
-                      padding: EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(12),
                       child: Text(
                         'Sistema de Transporte - LocalBus',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey,
-                        ),
+                        style: TextStyle(fontSize: 12.8, color: lb.grisTexto),
                       ),
                     ),
                   ),
@@ -423,6 +203,119 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  /// La misma tarjeta de acceso de la app monitor: logo sobre negro, título y formulario.
+  Widget _tarjeta(LbColors lb) {
+    return CajaConFranja(
+      color: lb.blanco,
+      radio: AppTheme.radioVentana,
+      borde: Border(
+        top: BorderSide(color: lb.tinta, width: 4),
+        left: BorderSide(color: lb.linea),
+        right: BorderSide(color: lb.linea),
+        bottom: BorderSide(color: lb.linea),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: lb.linea))),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    height: 110,
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF080707), // el logo tiene partes blancas: siempre sobre negro
+                      borderRadius: BorderRadius.circular(AppTheme.radio),
+                    ),
+                    child: Image.asset('assets/img/LocalBus-Logo.png', semanticLabel: 'LocalBus'),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Semantics(
+                  header: true,
+                  child: Text('LocalBus Conductor', style: AppTheme.titulo(size: 27, color: lb.tinta)),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Ingresa tu cédula y tu contraseña.',
+                  style: TextStyle(fontSize: 15.2, height: 1.4, color: lb.grisTexto),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 22, 22, 26),
+            child: AutofillGroup(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_errorMessage != null)
+                    LbNota.error(context, _errorMessage!, margen: const EdgeInsets.only(bottom: 18)),
+                  _campo(
+                    etiqueta: 'Cédula',
+                    controller: _cedulaController,
+                    error: _errorCedula,
+                    alEscribir: () => _errorCedula = null,
+                    teclado: TextInputType.number,
+                    autofill: const [AutofillHints.username],
+                  ),
+                  _campo(
+                    etiqueta: 'Contraseña',
+                    controller: _contrasenaController,
+                    error: _errorContrasena,
+                    alEscribir: () => _errorContrasena = null,
+                    contrasena: true,
+                    autofill: const [AutofillHints.password],
+                  ),
+                  _captcha(lb),
+                  _campo(
+                    etiqueta: 'Código CAPTCHA',
+                    controller: _captchaController,
+                    error: _errorCaptcha,
+                    alEscribir: () => _errorCaptcha = null,
+                    mayusculas: TextCapitalization.characters,
+                    accion: TextInputAction.done,
+                    onSubmitted: (_) => _login(),
+                  ),
+                  const SizedBox(height: 4),
+                  LbBoton('Iniciar sesión', ancho: true, cargando: _isLoading, onPressed: _login),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _captcha(LbColors lb) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+      color: lb.concreto,
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              _captchaText,
+              textAlign: TextAlign.center,
+              style: AppTheme.titulo(size: 30, color: lb.tinta).copyWith(letterSpacing: 8),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: _generateCaptcha,
+            tooltip: 'Generar nuevo CAPTCHA',
+          ),
+        ],
       ),
     );
   }

@@ -4,6 +4,10 @@ import 'package:geolocator/geolocator.dart';
 import '../models/conductor.dart';
 import '../services/api_service.dart';
 import '../services/sesion.dart';
+import '../theme/app_theme.dart';
+import '../widgets/caja_con_franja.dart';
+import '../widgets/common_widgets.dart';
+import '../widgets/lb.dart';
 import 'login_screen.dart';
 
 class ConductorScreen extends StatefulWidget {
@@ -55,7 +59,8 @@ class _ConductorScreenState extends State<ConductorScreen> {
       }
       return;
     }
-    _showSnackBar(e is ApiException ? e.mensaje : 'Ocurrió un error. Intenta de nuevo.', Colors.red);
+    if (!mounted) return;
+    _showSnackBar(e is ApiException ? e.mensaje : 'Ocurrió un error. Intenta de nuevo.', context.lb.rojoInterfaz);
   }
 
   Future<void> _refrescarEstado({bool mostrarAviso = true}) async {
@@ -72,7 +77,7 @@ class _ConductorScreenState extends State<ConductorScreen> {
       } else {
         _detenerEnvio();
       }
-      if (mostrarAviso) _showSnackBar('Estado actualizado', Colors.green);
+      if (mostrarAviso && mounted) _showSnackBar('Estado actualizado', context.lb.verde);
     } catch (e) {
       await _manejarError(e);
     }
@@ -90,13 +95,13 @@ class _ConductorScreenState extends State<ConductorScreen> {
         _aviso = null;
         _statusMessage = 'Activado - Enviando ubicación...';
         _startSendingLocation();
-        _showSnackBar('Bus activado correctamente', Colors.green);
+        if (mounted) _showSnackBar('Bus activado correctamente', context.lb.verde);
       } else {
         await _apiService.desactivarBus();
         _isActive = false;
         _statusMessage = 'Desactivado';
         _detenerEnvio();
-        _showSnackBar('Bus desactivado', Colors.orange);
+        if (mounted) _showSnackBar('Bus desactivado', context.lb.tinta);
       }
     } catch (e) {
       await _manejarError(e);
@@ -160,7 +165,7 @@ class _ConductorScreenState extends State<ConductorScreen> {
     try {
       bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
-        _showSnackBar('Activa el GPS', Colors.orange);
+        if (mounted) _showSnackBar('Activa el GPS', context.lb.tinta);
         return null;
       }
 
@@ -169,7 +174,7 @@ class _ConductorScreenState extends State<ConductorScreen> {
         permission = await Geolocator.requestPermission();
       }
       if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
-        _showSnackBar('Permiso de ubicación denegado', Colors.red);
+        if (mounted) _showSnackBar('Permiso de ubicación denegado', context.lb.rojoInterfaz);
         return null;
       }
 
@@ -190,8 +195,8 @@ class _ConductorScreenState extends State<ConductorScreen> {
             ? 'El bus dejará de enviar su ubicación y se desactivará. ¿Quieres cerrar sesión?'
             : '¿Quieres cerrar sesión?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Cerrar sesión')),
+          OutlinedButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Cerrar sesión')),
         ],
       ),
     );
@@ -224,7 +229,7 @@ class _ConductorScreenState extends State<ConductorScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message),
+        content: Text(message, style: TextStyle(color: context.lb.blanco)),
         backgroundColor: color,
         duration: const Duration(seconds: 2),
       ),
@@ -233,12 +238,13 @@ class _ConductorScreenState extends State<ConductorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final lb = context.lb;
+    final conductor = widget.conductor;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Panel del Conductor'),
-        backgroundColor: Colors.blue,
-        foregroundColor: Colors.white,
         actions: [
+          const ThemeToggleButton(),
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Actualizar estado',
@@ -251,170 +257,34 @@ class _ConductorScreenState extends State<ConductorScreen> {
           ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.center,
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
           children: [
             // Información del conductor
-            Card(
-              elevation: 4,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(20.0),
-                child: Column(
-                  children: [
-                    const Icon(
-                      Icons.person,
-                      size: 60,
-                      color: Colors.blue,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      widget.conductor.nombre,
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Cédula: ${widget.conductor.cedula}',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: Colors.grey,
-                      ),
-                    ),
-                    if (widget.conductor.empresa.isNotEmpty)
-                      Text(
-                        widget.conductor.empresa,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          color: Colors.grey,
-                        ),
-                      ),
-                    const Divider(height: 24),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        _buildInfoItem(
-                          Icons.route,
-                          'Ruta',
-                          widget.conductor.ruta,
-                        ),
-                        _buildInfoItem(
-                          Icons.directions_bus,
-                          'Bus',
-                          widget.conductor.busPlaca ?? 'Sin asignar',
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+            CabeceraPagina(
+              etiqueta: 'Conductor',
+              titulo: conductor.nombre,
+              subtitulo: conductor.empresa.isEmpty ? null : conductor.empresa,
+            ),
+            LbDato(etiqueta: 'Cédula', valor: conductor.cedula),
+            LbDato(
+              etiqueta: 'Ruta',
+              hijo: Align(
+                alignment: Alignment.centerLeft,
+                child: PlacaRuta(codigo: conductor.ruta, color: AppTheme.colorDeRuta(conductor.rutaId)),
               ),
             ),
-            if (_aviso != null) ...[
-              const SizedBox(height: 16),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.orange.shade50,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: Colors.orange.shade200),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.info, color: Colors.orange.shade800),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(_aviso!, style: TextStyle(color: Colors.orange.shade900)),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            const SizedBox(height: 32),
-            // Switch
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: _isActive ? Colors.green.shade50 : Colors.grey.shade50,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: _isActive ? Colors.green : Colors.grey,
-                  width: 2,
-                ),
-              ),
-              child: Column(
-                children: [
-                  const Text(
-                    'Ubicación en tiempo real',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Switch(
-                    value: _isActive,
-                    onChanged: _isLoading ? null : _toggleSwitch,
-                    activeThumbColor: Colors.green,
-                    inactiveThumbColor: Colors.grey,
-                    activeTrackColor: Colors.green.shade200,
-                    inactiveTrackColor: Colors.grey.shade200,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    _statusMessage,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w500,
-                      color: _isActive ? Colors.green : Colors.grey,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  if (_isActive)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.green.shade100,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.circle,
-                            color: Colors.green,
-                            size: 10,
-                          ),
-                          SizedBox(width: 6),
-                          Text(
-                            'Enviando ubicación...',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.green,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const Spacer(),
-            const Text(
+            LbDato(etiqueta: 'Bus', valor: conductor.busPlaca ?? 'Sin asignar'),
+            const SizedBox(height: 20),
+            if (_aviso != null) LbNota(_aviso!, color: lb.amarillo),
+            _panelUbicacion(lb),
+            const SizedBox(height: 24),
+            Text(
               'Sistema de Transporte - LocalBus',
-              style: TextStyle(
-                fontSize: 12,
-                color: Colors.grey,
-              ),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12.8, color: lb.grisTexto),
             ),
           ],
         ),
@@ -422,26 +292,55 @@ class _ConductorScreenState extends State<ConductorScreen> {
     );
   }
 
-  Widget _buildInfoItem(IconData icon, String label, String value) {
-    return Column(
-      children: [
-        Icon(icon, color: Colors.blue, size: 28),
-        const SizedBox(height: 4),
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 12,
-            color: Colors.grey,
+  /// Interruptor del servicio. La franja y el punto verdes indican que está en vivo.
+  Widget _panelUbicacion(LbColors lb) {
+    final enVivo = _isActive && !_statusMessage.startsWith('Sin conexión');
+    return CajaConFranja(
+      color: lb.blanco,
+      radio: AppTheme.radioVentana,
+      borde: Border(
+        top: BorderSide(color: _isActive ? lb.verde : lb.tinta, width: 4),
+        left: BorderSide(color: lb.linea),
+        right: BorderSide(color: lb.linea),
+        bottom: BorderSide(color: lb.linea),
+      ),
+      padding: const EdgeInsets.all(18),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Ubicación en tiempo real', style: AppTheme.titulo(size: 22, color: lb.tinta)),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    if (enVivo) ...[const EnVivoDot(), const SizedBox(width: 6)],
+                    Expanded(
+                      child: Text(
+                        _statusMessage,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: enVivo ? lb.verde : lb.grisTexto,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
-        Text(
-          value,
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
+          const SizedBox(width: 12),
+          if (_isLoading) ...[const Aro(size: 18), const SizedBox(width: 10)],
+          Switch(
+            value: _isActive,
+            onChanged: _isLoading ? null : _toggleSwitch,
+            activeThumbColor: lb.blanco,
+            activeTrackColor: lb.verde,
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
